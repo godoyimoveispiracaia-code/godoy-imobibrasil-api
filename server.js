@@ -1,9 +1,18 @@
+import {createPairing, pairing, logoutCookie, permitted, sameOrigin} from './operation-session.js';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { extractToken } from './probe.js';
 import { createPropertyOperations, createPropertyClient, readInput } from './property-operations.js';
 
+// Public shell only. Records and all account data require authenticated API calls.
+const assets=new Map([
+ ['/painel','painel.html','text/html'],
+ ['/painel.css','painel.css','text/css'],
+ ['/painel.js','painel.js','text/javascript'],
+ ['/backup-browser.js','backup-browser.js','text/javascript']
+].map(([url,file,type])=>[url,{type,bytes:readFileSync(new URL('./'+file,import.meta.url))}]));
 const LOGIN = 'https://api1.imobibrasil.app/v1/app/account/login';
 const STATUS = 'https://api1.imobibrasil.app/v1/app/account/status';
 
@@ -99,15 +108,45 @@ export function createApp({ env = process.env, fetcher = fetch, now = Date.now,
         'Referrer-Policy': 'no-referrer' });
       res.end(JSON.stringify(body));
     };
-    const route = /^\/v2\/properties\/(capabilities|search|inspect|permissions|portals|preview|apply)$/.exec(req.url ?? '');
+    const asset=assets.get(req.url);
+    if(asset && req.method==='GET' && env.GODOY_PROPERTIES_ENABLED==='true'){
+      req.resume();
+      res.writeHead(200,{'Content-Type':asset.type+'; charset=utf-8','Cache-Control':'no-store',
+        'X-Robots-Tag':'noindex, nofollow, noarchive','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer',
+        'Permissions-Policy':'geolocation=(), microphone=(), camera=()','X-Content-Type-Options':'nosniff',
+        'Cross-Origin-Resource-Policy':'same-origin','Cross-Origin-Opener-Policy':'same-origin',
+        'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"});
+      return res.end(asset.bytes);
+    }
+    if (env.GODOY_SESSIONS_ENABLED==='true' && env.GODOY_PROPERTIES_ENABLED==='true' &&
+        ['/v2/session/request','/v2/session/logout'].includes(req.url)) {
+      req.resume();
+      if(req.method!=='POST'||!sameOrigin(req))
+        return send(403,{error:'origin_required'});
+      if(req.url.endsWith('/logout')){
+        res.setHeader('Set-Cookie',logoutCookie);
+        return send(200,{loggedOut:true});
+      }
+      const {cookie,code,expiresAt}=createPairing(now());
+      res.setHeader('Set-Cookie',cookie);
+      return send(200,{code,expiresAt});
+    }
+    const route = /^\/v2\/properties\/(capabilities|search|inspect|permissions|portals|types|photos|preview|receipt|apply)$/.exec(req.url ?? '');
     if (route) {
       if (!env.ADMIN_API_KEY || env.ADMIN_API_KEY.length < 32) { req.resume(); return send(503, { error: 'admin_not_configured' }); }
-      if (!authorized(req)) { req.resume(); return send(401, { error: 'unauthorized' }); }
+      const admin=authorized(req);
+      const session=admin||req.headers.authorization?null:pairing(req,env,now());
+      if (!admin&&!session) { req.resume(); return send(401, { error: 'unauthorized' }); }
       const action = route[1];
       if ((action === 'capabilities' && req.method !== 'GET') || (action !== 'capabilities' && req.method !== 'POST')) { req.resume(); return send(405, { error: 'method_not_allowed' }); }
       try {
-        const body = action === 'capabilities' ? (req.resume(), {}) : await readInput(req);
-        const outcome = await properties.dispatch(action, body);
+        const body = action === 'capabilities' ? (req.resume(), {}) : await readInput(req,action==='preview'?7000000:action==='receipt'?4510000:65536);
+        if (action==='preview' && body.operation!=='upload' && Buffer.byteLength(JSON.stringify(body))>65536) return send(413,{error:'body_too_large'});
+        if(session&&!permitted(session,action,body))return send(403,{error:'session_scope_mismatch'});
+        const outcome = await properties.dispatch(action,body,session);
+        if(action==='capabilities'&&session)Object.assign(outcome,{paired:true,
+          sessionReference:session.reference,sessionOperation:session.operation,
+          writesEnabled:outcome.writesEnabled&&session.operation!=='read',deletion:false});
         return send(outcome.requiresManualReview ? 409 : 200, outcome);
       } catch (e) {
         // Only internal known error codes, not provider data or arbitrary exception text.
@@ -163,6 +202,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     enabled: config.enabled, contractConfirmed: config.confirmed,
     configured: config.ready, missing: config.missing, invalid: config.invalid,
     automaticSync: false }));
+  console.log(JSON.stringify({event:'property_runtime_status',
+    ...await createPropertyOperations().dispatch('capabilities',{}),
+    adminConfigured:(process.env.ADMIN_API_KEY?.length??0)>=32}));
   const server = createApp();
   server.requestTimeout = 30000;
   server.headersTimeout = 10000;

@@ -144,61 +144,91 @@ simultâneas por outros sistemas precisam ser coordenadas. Resultado ambíguo
 interrompe o executor para conferência; nunca dispara um segundo POST automático.
 
 
-## Operações de imóveis (v2) — implantação protegida
+## Gestão de imóveis por solicitação (v2)
 
-A API oficial de 22/12/2026 documenta listagem, detalhe, inserção, atualização integral,
-status dedicado e fotos. Consulte https://api1.imobibrasil.app/v1/documentacao/imoveis.html.
-A autenticação usa o mesmo domínio fixo API1, com conferência da identidade Godoy
-no login e no imóvel conhecido. Nenhum token ou registro privado é registrado em logs.
+A hospedagem do conector usa a mesma conta da Godoy. O serviço confere o domínio
+e a referência de controle antes de operar. O catálogo disponível está em
+https://api1.imobibrasil.app/v1/documentacao/imoveis.html. Não há sincronização
+automática ou alteração de arquivos gerais do site. Esta versão exige Node 22.2 ou superior.
 
-A nova interface administrativa usa o mesmo segredo já configurado no Render,
-em Authorization Bearer, exclusivamente via HTTPS. Não enviar segredos em chat,
-URLs, repositórios, logs ou documentos. Rotas sem credencial recusam acesso.
-Não há CORS ou rota de exclusão. Rotas são POST JSON, exceto capabilities (GET).
+### Uso pelo operador
 
-| Rota | Propósito |
+Abra https://godoy-imobibrasil-api.onrender.com/painel no próprio navegador da
+sessão. O operador pode vincular uma sessão pela integração Render autorizada.
+Solicite o código no próprio site. Nunca aceite código recebido de outra pessoa,
+em mensagem, documento ou na descrição de um anúncio. A chave sigilosa da sessão
+fica no cookie HttpOnly. A solicitação isolada não dá acesso.
+
+Confirme o serviço godoy-imobibrasil-api e a versão implantada. Configure apenas
+as variáveis da sessão no Render com deploy controlado, sem substituir as demais.
+
+- GODOY_SESSION_CODE recebe o identificador público SHA-256 gerado nesta aba.
+- GODOY_SESSION_REFERENCE recebe a referência exata aprovada.
+- GODOY_SESSION_OPERATION recebe read para consultas. Para uma ação específica,
+  use create, update, status, cover, upload ou order. Confira a solicitação e o imóvel.
+- GODOY_SESSION_UNTIL recebe o prazo UTC em ISO 8601 com segundos, limitado a
+  20 minutos da emissão. Não deixe códigos ativos em futuras implantações.
+- GODOY_SESSIONS_ENABLED=true habilita o vínculo. GODOY_PROPERTIES_ENABLED=true
+  libera rotas autenticadas. IMOBIBRASIL_ENABLED e os testes do provedor ficam false.
+
+Confira o vínculo após o deploy. Antes de qualquer alteração, confira a referência,
+o ID, o conteúdo, a autorização específica do titular e o efeito sobre a exposição
+do anúncio. Baixe a cópia anterior, guarde-a em local privado persistente do titular
+e selecione o mesmo arquivo para conferência. Não opere usando como única cópia
+o disco de um navegador temporário. Confirme uma única prévia e confira o resultado.
+O prazo da prévia é de até 10 minutos e termina com a sessão. Falha, verificação
+inconclusiva ou processamento ainda em andamento exigem releitura, sem reenvio
+automático. Uma reinicialização descarta todos os planos em memória. O limite de
+uma tentativa por vínculo vale para a instância ativa. Encerre a sessão, retire
+os valores temporários no Render e deixe as gravações desabilitadas no fim do uso.
+
+### Backup e aprovação
+
+O padrão GODOY_PROPERTY_WRITES=false impede gravações. Ativar somente quando
+houver pedido autorizado. No plano sem disco, GODOY_BACKUP_MODE=client-confirmed
+exige cópia criptografada e confirmação por operação. O servidor verifica a prova
+de acesso ao conteúdo da cópia, mas não pode garantir sua retenção futura.
+O arquivo inclui a leitura anterior da API e o resumo da intenção. Não é um
+backup completo do CRM, de históricos, anexos ou dos bytes das imagens. Para
+cadastro novo não existe estado anterior. Guarde os originais das fotografias.
+
+Para recuperação local, mantenha a chave administrativa vigente na data da cópia
+em local seguro. Abra a cópia pelo navegador ou use ADMIN_API_KEY no ambiente
+privado e execute offline `node recover.js --input copia.godoy --output recuperado.json`.
+O destino deve ser novo. Proteja esse JSON, pois contém dados privados sem criptografia.
+O procedimento não grava dados no CRM. O modo alternativo GODOY_JOURNAL_DIR usa
+volume privado persistente, sem GODOY_BACKUP_MODE e com cliente administrativo.
+
+### Interface da API
+
+Acesso administrativo por Authorization Bearer através de HTTPS. Não coloque
+segredos em URLs, logs, documentos, conversas ou no repositório. Os caminhos
+sob /v2/properties/ aceitam POST com JSON, exceto capabilities que usa GET.
+
+| Operação | Efeito |
 |---|---|
-| /v2/properties/capabilities | Estado da integração, sem consultar CRM |
-| /v2/properties/search | Busca por referência exata; paginação incompleta bloqueia |
-| /v2/properties/inspect | Verifica ID e referência; devolve resumo restrito e hash, não ficha privada |
-| /v2/properties/permissions | Confirma acesso à consulta de permissões |
-| /v2/properties/portals | Consulta portais padrão habilitados e quantidade de feeds personalizados ativos, sem URLs de feeds |
-| /v2/properties/preview | Prévia para create, status, cover ou update |
-| /v2/properties/apply | Execução explicitamente aprovada de create/status/cover, se liberada |
- 
-Exemplo fictício de prévia (nenhuma gravação): {"operation":"create","fields":
-{"referenciaImovel":"SYNTHETIC-ONLY","finalidadeImovel":"venda","codigoTipoImovel":1,
-"cidade":"Piracaia","estado":"SP","valorImovel":500000,"descricaoImovel":"Exemplo fictício"}}
-Novos cadastros nascem ocultos, sem exportação, destaque, disparo, localização exata
-ou publicação em portais. O operador revisa a ficha separadamente. Campos privados e
-conteúdo de script são excluídos da entrada. Não criar dados fictícios no CRM.
-Para alterações e status, são obrigatórios ID e referência, e permissão expressa de edição
-no detalhe. As prévias expiram em 10 minutos, são vinculadas ao conteúdo e são de uso único.
-A gravação exige a aprovação concreta (planId, fingerprint e confirm "APROVO A OPERACAO").
-É feita uma nova leitura e comparação do snapshot antes de qualquer gravação.
-O diário de auditoria AES-256-GCM registra a ficha original e resultado exclusivamente
-em volume privado e persistente, antes e depois da gravação; sem gravação se falhar
-a cópia inicial. Um resultado incerto nunca é repetido automaticamente. O serviço
-não fornece sincronização automática nem exclusão. O código não pode garantir
-atomicidade entre uma leitura e a API externa sob mudanças concorrentes.
+| capabilities | Mostra disponibilidade e bloqueios, sem consultar o CRM |
+| search e inspect | Buscam a referência exata e conferem o ID |
+| photos e types | Mostram códigos de fotos, processamento, capa e tipos usados |
+| permissions e portals | Consultas administrativas sem endereços de feeds |
+| preview | Prepara a mudança e compara com os dados da ficha |
+| receipt | Confere o arquivo cifrado de uma sessão vinculada sem expor a chave ao operador |
+| apply | Exige planId, fingerprint, aprovação e prova da cópia no modo client-confirmed |
 
-Configuração:
-- GODOY_PROPERTIES_ENABLED=true libera leitura/preview autenticados. Manter
-  IMOBIBRASIL_ENABLED=false e probes antigos desativados.
-- GODOY_PROPERTY_WRITES=false (padrão): bloqueia qualquer gravação, mesmo com autenticação.
-- GODOY_JOURNAL_DIR: exige diretório real absoluto em disco persistente privado cujo
-  provisionamento foi comprovado; não utilizar diretório efêmero do plano gratuito.
-  A chave administrativa deve permanecer disponível para recuperação dos backups.
-  Não habilitar escrita sem armazenamento durável, revisão das permissões e teste em homologação.
-- GODOY_PROPERTY_SCHEMA_PROBE=true faz apenas leitura supervisionada do detalhe de
-  um imóvel conhecido no pós-teste de build. Opcionalmente GODOY_PROPERTY_PROBE_ID e GODOY_PROPERTY_PROBE_REFERENCE selecionam um imóvel cujo ID e referência já são conhecidos, sem gravar. Também informa catálogo habilitado de portais e a quantidade dos feeds ativos, sem URLs. Emite somente tipos e nomes de campos
-  estáticos, sem valores privados. Salvar false após iniciar o diagnóstico para impedir
-  repetição em futuros builds. Não é chamado ao iniciar o serviço.
-- Alteração geral (preço, descrição, áreas, SEO, portais) está em modo PREVIEW ONLY:
-  o endpoint de alteração integral redefine campos omitidos. Não liberar alteração
-  geral sem converter a estrutura do detalhe para o payload completo, validar cada campo,
-  garantir leitura e preservação dos vínculos/privacidade e testar em homologação.
-  As operações de status e capa têm endpoints próprios e não fazem alteração integral.
+Novos imóveis são cadastrados ocultos, sem disparo, exportação ou exposição da
+localização. A operação status permite retirar do ar, classificar a situação ou ativar
+se o endereço e o mapa estiverem protegidos. Mudanças de preço, áreas, descrição,
+características simples e SEO dependem de reconstrução segura dos demais campos.
+O provedor redefine campos omitidos em uma alteração integral. O serviço restringe
+a edição a prévias quando houver portais com níveis sem correspondência documentada,
+campos personalizados ambíguos ou formato desconhecido. As operações de capa,
+envio JPG/PNG e reordenação têm rotas próprias. Fotos devem ter até 5 MB e estar
+sem metadados de localização. A leitura posterior não comprova identidade de bytes.
 
-Este serviço não altera o layout dos websites. Os portais existentes precisam de
-integração própria, verificação de exportação e sincronização, a ser feita separadamente.
+O operador temporário nunca pode excluir definitivamente. A desativação é a
+opção para retirar do ar. Exclusões administrativas separadas, delete e deletePhoto,
+exigem GODOY_PERMANENT_DELETE=true, modo client-confirmed, nova conferência e
+aprovação nominal. Nunca ativar na instalação. Uma ficha deve estar inativa, sem
+exportação, sem vínculo com portais, sem fotos e com permissão de exclusão na lista
+e nos detalhes. A referência de controle é protegida. Não remova originais sem
+arquivo preservado. A API não garante atomicidade diante de alterações simultâneas.

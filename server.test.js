@@ -122,3 +122,24 @@ test('v2 property route requires existing admin secret and remains disabled by d
  const preview=await request('/v2/properties/preview',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({})});
  assert.equal(preview.status,503);
 });
+test('scoped read session, denied cross-origin access and protected API assets',async t=>{
+ const env={...synthetic,IMOBIBRASIL_ENABLED:'false',GODOY_SESSIONS_ENABLED:'true',GODOY_PROPERTIES_ENABLED:'true'};
+ const clock=Date.now();
+ let requests=0;
+ const request=await launch(t,{env,now:()=>clock,fetcher:async()=>{requests++;throw Error('unexpected');}});
+ const panel=await request('/painel');
+ assert.equal(panel.status,200);assert.match(panel.headers.get('content-security-policy'),/form-action 'none'/);
+ assert.doesNotMatch(await panel.text(),new RegExp(env.ADMIN_API_KEY));
+ assert.equal((await request('/server.js')).status,404);
+ assert.equal((await request('/v2/session/request',{method:'POST'})).status,403);
+ // Simulate the same-origin headers a browser supplies to the trusted host.
+ const {createPairing,pairing,permitted}=await import('./operation-session.js');
+ const invite=createPairing(clock);
+ Object.assign(env,{GODOY_SESSION_OPERATION:'read',GODOY_SESSION_REFERENCE:'DEMO',GODOY_SESSION_CODE:invite.code,GODOY_SESSION_UNTIL:invite.expiresAt});
+ const req={method:'GET',url:'/v2/properties/capabilities',headers:{host:'godoy-imobibrasil-api.onrender.com','sec-fetch-site':'same-origin',cookie:invite.cookie.split(';')[0]}};
+ const session=pairing(req,env,clock);
+ assert.ok(permitted(session,'search',{reference:'DEMO'}));
+ assert.ok(!permitted(session,'apply',{}));
+ assert.equal((await request('/v2/properties/receipt',{method:'POST',headers:{cookie:req.headers.cookie}})).status,401);
+ assert.equal(requests,0);
+});
