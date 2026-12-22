@@ -15,8 +15,14 @@ export async function runPropertyProbe(env=process.env,client=createPropertyClie
  if(env.GODOY_PROPERTY_WRITES==='true'||env.IMOBIBRASIL_READ_PROBE==='true'||env.IMOBIBRASIL_BUILD_PROBE==='true')return {error:'unsafe_probe_configuration'};
  try{
   await client.connect();
-  const property=await client.detail(4306887);
-  return {event:'property_schema_probe',identityVerified:String(property.referenciaImovel)==='369041',
+  const requestedId=env.GODOY_PROPERTY_PROBE_ID?Number(env.GODOY_PROPERTY_PROBE_ID):4306887;
+  const requestedReference=env.GODOY_PROPERTY_PROBE_REFERENCE??'369041';
+  if(!Number.isSafeInteger(requestedId)||requestedId<1||!/^[-\w .]{1,50}$/.test(requestedReference))return {event:'property_schema_probe',error:'invalid_probe_identity',writes:0};
+  const property=await client.detail(requestedId);
+  if(String(property.referenciaImovel)!==requestedReference)return {event:'property_schema_probe',error:'reference_mismatch',writes:0};
+  let portalInventory;
+  try{portalInventory=await client.portalInventory();}catch{portalInventory={error:'portal_inventory_not_verified'};}
+  return {event:'property_schema_probe',identityVerified:true,portalInventory,
    permissionEdit:property.permissoes?.permissaoEditar===true,
    fieldShape:shape(property),writes:0};
  }catch(e){return {event:'property_schema_probe',error:typeof e.code==='string'&&/^[a-z][a-z0-9_]+$/.test(e.code)?e.code:'probe_failed',writes:0};}
