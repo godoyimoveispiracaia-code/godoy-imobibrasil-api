@@ -99,7 +99,7 @@ export function createApp({ env = process.env, fetcher = fetch, now = Date.now,
         'Referrer-Policy': 'no-referrer' });
       res.end(JSON.stringify(body));
     };
-    const route = /^\/v2\/properties\/(capabilities|search|inspect|permissions|preview|apply)$/.exec(req.url ?? '');
+    const route = /^\/v2\/properties\/(capabilities|search|inspect|permissions|portals|preview|apply)$/.exec(req.url ?? '');
     if (route) {
       if (!env.ADMIN_API_KEY || env.ADMIN_API_KEY.length < 32) { req.resume(); return send(503, { error: 'admin_not_configured' }); }
       if (!authorized(req)) { req.resume(); return send(401, { error: 'unauthorized' }); }

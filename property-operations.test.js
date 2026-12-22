@@ -66,3 +66,16 @@ test('wrong tenant never reaches CRM',async()=>{
  let count=0;const c=createPropertyClient({env:{IMOBIBRASIL_USERNAME:'test',IMOBIBRASIL_PASSWORD:'test'},fetcher:async()=>{count++;return Response.json({status:true,resultSet:{token:'test-token',user:{site:'https://other.example'}}});}});
  await assert.rejects(c.connect(),/identity_unverified/);assert.equal(count,1);
 });
+
+test('update preview shows current known values but redacts contacts and never enables replacement write',async()=>{
+ const c=mock();c.set({...base,valorEsperado:200000,descricaoImovel:'Terreno. Contato dono@example.com',area:{terreno:{valor:'2.000,50',codigoTipo:1}}});
+ const m=createPropertyOperations({env,client:c});
+ const p=await m.dispatch('preview',{operation:'update',id:101,reference:'TESTE-1',fields:{valorImovel:210000,descricaoImovel:'Terreno com vista',areaTerreno:2500,tipoAreaTerreno:1}});
+ assert.equal(p.changes.find(x=>x.field==='valorImovel').before,200000);
+ assert.equal(p.changes.find(x=>x.field==='areaTerreno').before,2000.5);
+ assert.doesNotMatch(JSON.stringify(p),/dono@example/);assert.equal(p.writeAvailable,false);
+});
+test('portal inventory returns only known slugs and counts, never feed links',async()=>{
+ let c=createPropertyOperations({env,client:{portalInventory:async()=>({enabledStandard:['olx'],customActiveCount:2,includesAllPossiblePortals:false})}});
+ assert.deepEqual(await c.dispatch('portals',{}),{enabledStandard:['olx'],customActiveCount:2,includesAllPossiblePortals:false});
+});

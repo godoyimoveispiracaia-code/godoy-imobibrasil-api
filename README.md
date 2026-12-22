@@ -162,6 +162,7 @@ Não há CORS ou rota de exclusão. Rotas são POST JSON, exceto capabilities (G
 | /v2/properties/search | Busca por referência exata; paginação incompleta bloqueia |
 | /v2/properties/inspect | Verifica ID e referência; devolve resumo restrito e hash, não ficha privada |
 | /v2/properties/permissions | Confirma acesso à consulta de permissões |
+| /v2/properties/portals | Consulta portais padrão habilitados e quantidade de feeds personalizados ativos, sem URLs de feeds |
 | /v2/properties/preview | Prévia para create, status, cover ou update |
 | /v2/properties/apply | Execução explicitamente aprovada de create/status/cover, se liberada |
  
@@ -190,7 +191,7 @@ Configuração:
   A chave administrativa deve permanecer disponível para recuperação dos backups.
   Não habilitar escrita sem armazenamento durável, revisão das permissões e teste em homologação.
 - GODOY_PROPERTY_SCHEMA_PROBE=true faz apenas leitura supervisionada do detalhe de
-  um imóvel conhecido no pós-teste de build. Emite somente tipos e nomes de campos
+  um imóvel conhecido no pós-teste de build. Opcionalmente GODOY_PROPERTY_PROBE_ID e GODOY_PROPERTY_PROBE_REFERENCE selecionam um imóvel cujo ID e referência já são conhecidos, sem gravar. Também informa catálogo habilitado de portais e a quantidade dos feeds ativos, sem URLs. Emite somente tipos e nomes de campos
   estáticos, sem valores privados. Salvar false após iniciar o diagnóstico para impedir
   repetição em futuros builds. Não é chamado ao iniciar o serviço.
 - Alteração geral (preço, descrição, áreas, SEO, portais) está em modo PREVIEW ONLY:

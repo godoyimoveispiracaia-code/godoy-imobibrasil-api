@@ -116,15 +116,52 @@ export function createPropertyClient({env=process.env,fetcher=fetch,now=Date.now
  async function search(ref){await connect();if(!fieldRules.referenciaImovel(ref))throw fail('invalid_reference');const r=await call('imovel/lista?page=1&per_page=100&referenciaImovel='+encodeURIComponent(ref));const rows=list(r);if(!Number.isSafeInteger(Number(r.resultSet.total_pages))||Number(r.resultSet.total_pages)<0||Number(r.resultSet.total_pages)>1||!Number.isSafeInteger(Number(r.resultSet.total_items))||Number(r.resultSet.total_items)!==rows.length||rows.length>100)throw fail('reference_search_not_exhaustive',409);return rows.filter(p=>String(p.referenciaImovel)===ref);}
  async function detail(id){if(!ID(id))throw fail('invalid_property_id');await connect();const r=await call('imovel/dados/'+id+'?html=true');const p=r.resultSet;if(!plain(p)||Number(p.codigoImovel)!==id)throw fail('property_identity_unverified',502);return p;}
  async function permission(){await connect();return (await call('account/permissao')).resultSet;}
+ async function portalInventory(){
+  await connect();
+  const standard=(await call('portais/cliente/lista')).resultSet;
+  const custom=(await call('portais/personalizados/lista')).resultSet;
+  if(!plain(standard)||!Array.isArray(custom))throw fail('unexpected_portal_shape',502);
+  const known=['canalpro','imovelweb','123i','olx','chavesnamao','spimovel','casamineira','dreamcasa','olhomagico','oruloexclusividades','lopes','buskaza','attria','softcom','crecisp'];
+  return {enabledStandard:known.filter(k=>own(standard,k)),customActiveCount:custom.length,unknownStandardCount:Object.keys(standard).filter(k=>!known.includes(k)).length,includesAllPossiblePortals:false};
+ }
  async function create(payload){await connect();return (await call('imovel/inserir','POST',payload)).resultSet;}
  async function status(id,payload){if(!ID(id))throw fail('invalid_property_id');await connect();return (await call('imovel/alterar/'+id+'/status','POST',validateStatus(payload))).resultSet;}
  async function photos(id){if(!ID(id))throw fail('invalid_property_id');await connect();return (await call('imovel/'+id+'/imagem/lista')).resultSet;}
  async function cover(id,image){if(!ID(id)||!ID(image))throw fail('invalid_id');await connect();return (await call('imovel/'+id+'/imagem/destacar/'+image,'POST')).resultSet;}
- return {connect,search,detail,permission,create,status,photos,cover};
+ return {connect,search,detail,permission,portalInventory,create,status,photos,cover};
 }
 const publicSummary=p=>({codigoImovel:Number(p.codigoImovel),referenciaImovel:String(p.referenciaImovel??''),tituloBreveImovel:typeof p.tituloBreveImovel==='string'?p.tituloBreveImovel.slice(0,300):undefined,
  valorEsperado:Number.isFinite(p.valorEsperado)?p.valorEsperado:undefined,exibirImovel:typeof p.exibirImovel==='boolean'?p.exibirImovel:undefined,
  permissaoEditar:p.permissoes?.permissaoEditar===true});
+const areaParts={Privativa:'privativa',Total:'total',Terreno:'terreno',Construida:'construida'};
+function currentField(p,k){
+ if(k==='valorImovel')return p.valorEsperado;
+ if(['cidade','estado'].includes(k))return p.endereco?.[k]??p[k];
+ if(k==='codigoBairro')return p.codigoBairro??p.endereco?.codigoBairro;
+ for(const [suffix,part] of Object.entries(areaParts)){
+  if(k==='area'+suffix){
+   const v=p.area?.[part]?.valor;
+   if(v===null)return null;
+   if(typeof v==='string'&&/^-?\d+(?:\.\d{3})*(?:,\d+)?$/.test(v))return Number(v.replace(/\./g,'').replace(',','.'));
+   return typeof v==='number'?v:undefined;
+  }
+  if(k==='tipoArea'+suffix)return p.area?.[part]?.codigoTipo;
+ }
+ if(k==='caracteristicas')return Array.isArray(p.caracteristicas)?p.caracteristicas.map(v=>v.codigoCaracteristica):undefined;
+ if(['mobiliado','permuta','aceitaFinanciamento','emCondominio'].includes(k)&&typeof p[k]==='boolean')return p[k]?'sim':'nao';
+ return p[k];
+}
+function safePublicValue(v){
+ if(typeof v!=='string')return v===undefined?null:v;
+ // Text in ficha can contain historic private contacts. Do not return it in logs;
+ // the authenticated preview masks obvious contact patterns before showing it.
+ return v.replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[contato omitido]')
+ .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g,'[documento omitido]')
+ .replace(/(?:\+?55\s*)?\(?\d{2}\)?\s*\d{4,5}[-\s]\d{4}/g,'[contato omitido]');
+}
+export function previewChanges(p,changes){
+ return Object.entries(changes).map(([field,after])=>({field,before:field==='caracteristicas'?null:safePublicValue(currentField(p,field)),beforeKnown:currentField(p,field)!==undefined,after:safePublicValue(after)}));
+}
 function photoList(x){
  if(Array.isArray(x))return x;
  if(Array.isArray(x?.data))return x.data;
@@ -174,7 +211,7 @@ export function createPropertyOperations({env=process.env,client=createPropertyC
     // insert mapping must be verified with the tenant before ANY write. Preview only.
     validateFields(body.fields);
     if(Object.keys(body.fields).length===0)throw fail('no_changes');
-    return {operation:op,id:body.id,reference:ref,changes:body.fields,writeAvailable:false,
+    return {operation:op,id:body.id,reference:ref,changes:previewChanges(snapshot,body.fields),writeAvailable:false,
      reason:'full_replacement_mapping_requires_validation',snapshotHash:digest(snapshot)};
    }
   }else throw fail('unsupported_operation');
@@ -210,7 +247,10 @@ export function createPropertyOperations({env=process.env,client=createPropertyC
     const result=await client.create(p.payload);id=Number(result?.codigoImovel);
     if(!ID(id))throw fail('write_result_unknown',502);
     const record=await client.detail(id);
-    verified=String(record.referenciaImovel)===p.ref&&record.exibirImovel===false;
+    verified=String(record.referenciaImovel)===p.ref&&record.exibirImovel===false
+      &&record.disponibilizarExportacao===false&&record.destaqueInicial===false
+      &&Object.entries(p.payload).filter(([k])=>own(fieldRules,k)&&k!=='caracteristicas').every(([k,v])=>canonical(currentField(record,k))===canonical(v))
+      &&(p.payload.caracteristicas===undefined||canonical(currentField(record,'caracteristicas')?.slice().sort())===canonical(p.payload.caracteristicas.slice().sort()));
    }else if(p.op==='status'){
     await client.status(id,p.payload);
     const record=await client.detail(id);
@@ -227,11 +267,12 @@ export function createPropertyOperations({env=process.env,client=createPropertyC
   return outcome;
  }
  async function dispatch(route,body){
-  if(route==='capabilities')return {enabled:enabled(),writesEnabled:writeEnabled(),automaticSync:false,detailRead:true,createDraft:true,status:true,cover:true,fullEdit:'preview_only',deletion:false,requiresDurableEncryptedJournal:true};
+  if(route==='capabilities')return {enabled:enabled(),writesEnabled:writeEnabled(),automaticSync:false,detailRead:true,portalInventory:true,createDraft:true,status:true,cover:true,fullEdit:'preview_only',deletion:false,requiresDurableEncryptedJournal:true};
   checkReady();
   return exclusive(async()=>{
    if(route==='search'){checkKeys(body,['reference']);return {properties:(await client.search(body.reference)).map(publicSummary)};}
    if(route==='inspect'){checkKeys(body,['id','reference']);const p=await client.detail(body.id);if(String(p.referenciaImovel)!==body.reference)throw fail('property_reference_mismatch',409);return {property:publicSummary(p),snapshotHash:digest(p)};}
+   if(route==='portals'){checkKeys(body,[]);return client.portalInventory();}
    if(route==='permissions'){checkKeys(body,[]);const raw=await client.permission();return {readAccepted:true,hasPermissionObject:obj(raw)};}
    if(route==='preview')return preview(body);
    if(route==='apply')return apply(body);
