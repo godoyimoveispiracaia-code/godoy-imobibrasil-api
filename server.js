@@ -109,7 +109,7 @@ export function createApp({ env = process.env, fetcher = fetch, now = Date.now,
       res.end(JSON.stringify(body));
     };
     const asset=assets.get(req.url);
-    if(asset && req.method==='GET' && env.GODOY_PROPERTIES_ENABLED==='true'){
+    if(asset && req.method==='GET' && env.GODOY_SESSIONS_ENABLED==='true' && env.GODOY_PROPERTIES_ENABLED==='true'){
       req.resume();
       res.writeHead(200,{'Content-Type':asset.type+'; charset=utf-8','Cache-Control':'no-store',
         'X-Robots-Tag':'noindex, nofollow, noarchive','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer',
@@ -204,7 +204,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     automaticSync: false }));
   console.log(JSON.stringify({event:'property_runtime_status',
     ...await createPropertyOperations().dispatch('capabilities',{}),
-    adminConfigured:(process.env.ADMIN_API_KEY?.length??0)>=32}));
+    sessionsAvailable:process.env.GODOY_SESSIONS_ENABLED==='true',adminConfigured:(process.env.ADMIN_API_KEY?.length??0)>=32}));
   const server = createApp();
   server.requestTimeout = 30000;
   server.headersTimeout = 10000;
