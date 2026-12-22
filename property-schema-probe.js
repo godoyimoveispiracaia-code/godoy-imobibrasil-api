@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { createPropertyClient } from './property-operations.js';
+import { createPropertyClient, createPropertyOperations } from './property-operations.js';
 // One read-only diagnostic. Only static schema names and type labels
 // are emitted; dynamic nested keys and private values are never logged.
 const allowed=new Set(('codigoImovel referenciaImovel tituloBreveImovel linkSiteImovel cadastradoEm atualizadoEm dataInserido revisaoData finalidadeImovel finalidade codigoTipoImovel tipoImovel tipo codigoTipo codigo codigoProprietario codigoCorretor codigoUsuarioAdicional codigoBairro codigoCondominio corretor proprietario usuarioAdicional condominio endereco localizacao cidade estado bairro logradouro numero cep complemento zona regiao pontoReferencia longitude latitude mapa nomeCondominio exibirEnderecoSite status site portais exibirEnderecoSitePersonalizado exibirEnderecoPortalPersonalizado caracteristicas imagens camposAdicionais portaisPersonalizados area privativa total terreno construida terrenoFrente terrenoFundo terrenoEsquerda terrenoDireita valor codigoTipo tipo comodos dormitorios suites banheiros salas garagem acomodacoes pavimento numeroAndar textos descricao descricaoImovel observacoes observacao observacaoImovel pontosFortes pontosFortesImovel outrasInformacoes outrasInformacoesImovel destaqueInicial destaquesSuperDestaqueInicial exibirImovel disponibilidade statusImovel disponibilizarExportacao exibirCorretor emCondominio exclusividade autorizacao averbada escriturada aceitaFinanciamento comPlaca permuta mobiliado dispararPeriodico valores valorEsperado valorImovel valorIPTU valorCondominio valorSeguroIncendio valorObservacao valorTaxas valorMetro midia marketing video videoOutraPlataforma tourVirtual tarjaImagem tarjaImagemImovel scriptsPersonalizados seo seoURL seoTitulo seoDescricao empreendimento unidade torreUnica tratarComoEmpreendimento numeroTorre nome descricao tipo estagio codigoEstagio inicioPrevisao previsaoEntrega anoConstrucao localChave origemCaptacao permissoes permissaoEditar permissaoExcluir codigoImagem destaque processamento').split(' '));
@@ -20,6 +20,21 @@ export async function runPropertyProbe(env=process.env,client=createPropertyClie
   if(!Number.isSafeInteger(requestedId)||requestedId<1||!/^[-\w .]{1,50}$/.test(requestedReference))return {event:'property_schema_probe',error:'invalid_probe_identity',writes:0};
   const property=await client.detail(requestedId);
   if(String(property.referenciaImovel)!==requestedReference)return {event:'property_schema_probe',error:'reference_mismatch',writes:0};
+  if(env.GODOY_VERIFY_MEDIA==='true'){
+   // The test double cannot issue writes. Forward only the three named read methods.
+   const readOnly={detail:id=>client.detail(id),search:ref=>client.search(ref),photos:id=>client.photos(id)};
+   const ops=createPropertyOperations({env:{GODOY_PROPERTIES_ENABLED:'true',GODOY_PROPERTY_WRITES:'false'},client:readOnly});
+   const ident={id:requestedId,reference:requestedReference};
+   const results=await ops.dispatch('search',{reference:ident.reference});
+   const exact=results.properties.length===1&&results.properties[0].codigoImovel===ident.id;
+   if(!exact)return {event:'property_schema_probe',error:'reference_not_unique',writes:0};
+   const {photos}=await ops.dispatch('photos',ident);
+   const preview=await ops.dispatch('preview',{...ident,operation:'status',fields:{exibirImovel:'nao',disponibilidade:1}});
+   return {event:'property_schema_probe',identityVerified:true,unique:true,photoCount:photos.length,
+    readyCount:photos.filter(x=>x.processamento).length,covers:photos.filter(x=>x.destaque).length,
+    permissionEdit:property.permissoes?.permissaoEditar===true,permissionDelete:property.permissoes?.permissaoExcluir===true,
+    statusPreview:preview.writeAvailable===false&&preview.summary?.id===ident.id,writes:0};
+  }
   let portalInventory;
   try{portalInventory=await client.portalInventory();}catch{portalInventory={error:'portal_inventory_not_verified'};}
   return {event:'property_schema_probe',identityVerified:true,portalInventory,

@@ -127,6 +127,9 @@ test('scoped read session, denied cross-origin access and protected API assets',
  const clock=Date.now();
  let requests=0;
  const request=await launch(t,{env,now:()=>clock,fetcher:async()=>{requests++;throw Error('unexpected');}});
+ env.GODOY_SESSIONS_ENABLED='false';
+ assert.equal((await request('/painel')).status,404);
+ env.GODOY_SESSIONS_ENABLED='true';
  const panel=await request('/painel');
  assert.equal(panel.status,200);assert.match(panel.headers.get('content-security-policy'),/form-action 'none'/);
  assert.doesNotMatch(await panel.text(),new RegExp(env.ADMIN_API_KEY));

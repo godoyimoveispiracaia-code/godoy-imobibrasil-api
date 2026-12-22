@@ -205,7 +205,7 @@ async function writeJournal(dir,name,data,key){
 }
 export function createPropertyOperations({env=process.env,client=createPropertyClient({env}),now=Date.now,journal=writeJournal}={}){
  const plans=new Map();let busy=false,sessionUsed=false;
- const enabled=()=>env.GODOY_PROPERTIES_ENABLED==='true'&&env.IMOBIBRASIL_ENABLED!=='true'&&env.IMOBIBRASIL_READ_PROBE!=='true'&&env.IMOBIBRASIL_BUILD_PROBE!=='true'&&env.GODOY_PROPERTY_SCHEMA_PROBE!=='true';
+ const enabled=()=>env.GODOY_PROPERTIES_ENABLED==='true'&&env.IMOBIBRASIL_ENABLED!=='true'&&env.IMOBIBRASIL_READ_PROBE!=='true'&&env.IMOBIBRASIL_BUILD_PROBE!=='true'&&(env.GODOY_PROPERTY_SCHEMA_PROBE!=='true'||env.GODOY_PROPERTY_WRITES!=='true');
  const device=()=>env.GODOY_BACKUP_MODE==='client-confirmed';
  const writeEnabled=()=>Boolean(enabled()&&env.GODOY_PROPERTY_WRITES==='true'&&env.ADMIN_API_KEY?.length>=32&&
   (device()||(!env.GODOY_BACKUP_MODE&&env.GODOY_JOURNAL_DIR)));
