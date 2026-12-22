@@ -15,18 +15,6 @@ export async function runPropertyProbe(env=process.env,client=createPropertyClie
  if(env.GODOY_PROPERTY_WRITES==='true'||env.IMOBIBRASIL_READ_PROBE==='true'||env.IMOBIBRASIL_BUILD_PROBE==='true')return {error:'unsafe_probe_configuration'};
  try{
   await client.connect();
-  if(env.GODOY_STRUCTURE_CHECK==='true'){
-   const structure=[];
-   for(const [id,ref] of [[4306887,'369041'],[4435653,'369063']]){
-    const p=await client.detail(id);
-    if(String(p.referenciaImovel)!==ref)throw Object.assign(new Error(),{code:'identity_mismatch'});
-    const kind=v=>v===null?'null':Array.isArray(v)?v.length?'array':'empty_list':typeof v==='object'?Object.keys(v).length?'object':'empty_object':v===''?'empty_text':typeof v;
-    const extra=Object.keys(p).filter(k=>!allowed.has(k)&&/^[a-z][a-zA-Z]{2,55}$/.test(k));
-    const fields=Object.fromEntries([...extra,'localChave','scriptsPersonalizados','corretor','proprietario','usuarioAdicional','camposAdicionais','disponibilidade','portaisPersonalizados'].map(k=>[k,kind(p[k])]));
-    structure.push({fields,revision:/^\d{4}-\d{2}-\d{2}$/.test(p.revisaoData)?'iso':/^\d{2}\/\d{2}\/\d{4}$/.test(p.revisaoData)?'br':'other',standardPurpose:['venda','locacao','temporada'].includes(String(p.finalidadeImovel).toLowerCase()),site:kind(p.exibirEnderecoSite?.site),portals:kind(p.exibirEnderecoSite?.portais),portalTypes:[...new Set(Object.values(p.portais??{}).map(kind))],edit:p.permissoes?.permissaoEditar===true});
-   }
-   return {event:'property_schema_probe',structure,writes:0};
-  }
   const requestedId=env.GODOY_PROPERTY_PROBE_ID?Number(env.GODOY_PROPERTY_PROBE_ID):4306887;
   const requestedReference=env.GODOY_PROPERTY_PROBE_REFERENCE||'369041';
   if(!Number.isSafeInteger(requestedId)||requestedId<1||!/^[-\w .]{1,50}$/.test(requestedReference))return {event:'property_schema_probe',error:'invalid_probe_identity',writes:0};

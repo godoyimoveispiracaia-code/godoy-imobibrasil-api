@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#173d2c">
+  <title>Godoy Imóveis · Painel privado</title>
+  <link rel="stylesheet" href="/painel.css">
+  <script type="module" src="/painel.js"></script>
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <div class="brand">
+        <svg viewBox="0 0 40 43" width="38" height="42" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M2 19 20 3l18 16M7 18v21h26V19L20 8 7 19"/>
+          <path d="M26 24a7 7 0 1 0 0 6v-3h-6"/>
+        </svg>
+        <span>Godoy<small>IMÓVEIS</small></span>
+      </div>
+      <div class="right"><span class="eyebrow" id="access">Área privada</span><button id="exit" hidden type="button">Sair</button></div>
+    </div>
+  </header>
+  <main>
+    <div id="notice" role="status" aria-live="polite" tabindex="-1" hidden></div>
+    <noscript>Ative o JavaScript para usar o painel.</noscript>
+    <div id="surface">
+      <section id="login" class="card entry">
+        <div class="scene">
+          <span class="eyebrow">Godoy · Piracaia</span>
+          <h1>Gestão de<br>imóveis</h1>
+          <svg viewBox="0 0 480 224" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+            <circle cx="323" cy="62" r="39" fill="#b89a5e"/>
+            <path d="M0 128Q48 76 124 122T266 105Q380 41 480 56V224H0Z" fill="#829876"/>
+            <path d="M0 64Q102 64 196 128T480 104V224H0Z" fill="#4d7258"/>
+            <path d="M0 172Q120 176 283 126T480 110V224H0Z" fill="#315942"/>
+            <path d="M0 208Q150 132 296 169T480 158V224H0Z" fill="#224a36"/>
+            <g fill="none" stroke="#d4bb82" stroke-width="1.5">
+              <path d="M144 157v-43l44-32 44 32v45m-97-39 53-39h68l46 39h-77m68 0v46M162 155v-32h20v32m16-30h17v15h-17zm52 7h21v12h-21z"/>
+              <path d="M0 189Q130 121 362 181T480 192M0 206Q165 146 364 203T480 210M92 157v-53m0 13c-5-4-10-14 0-39 13 30 6 35 0 39M338 176v-53m0 13c-5-4-10-14 0-39 13 30 6 35 0 39"/>
+            </g>
+          </svg>
+        </div>
+        <div class="entryBody">
+          <span class="eyebrow">ImobiBrasil</span>
+          <h2>Acessar o painel</h2>
+          <div id="owner">
+          <p>Use a chave administrativa da integração. Ela só fica na memória desta aba.</p>
+          <form id="loginForm" autocomplete="off" method="post">
+            <label>Chave administrativa
+              <input id="key" type="password" autocomplete="off" required minlength="32" spellcheck="false" autocapitalize="off">
+            </label>
+            <button type="submit">Entrar no painel <span aria-hidden="true">→</span></button>
+          </form>
+          <button class="secondary" type="button" id="pair">Vincular sessão temporária</button>
+          </div>
+          <div id="pairPending" hidden>
+            <p>Confira este código público no Render. A sessão só terá acesso à referência e à operação autorizadas. Até lá, nenhuma credencial ou ficha está disponível.</p>
+            <code id="pairCode" dir="ltr"></code>
+            <p id="pairExpiry"></p>
+            <button type="button" id="checkPair">Conferir vínculo</button>
+            <button type="button" class="secondary" id="cancelPair">Cancelar vínculo</button>
+          </div>
+          <details id="recover">
+            <summary>Abrir uma cópia local</summary>
+            <form id="recoverForm" autocomplete="off" method="post">
+              <p>A abertura acontece neste navegador e funciona sem internet com esta página já carregada. Nenhum dado é restaurado no CRM.</p>
+              <label>Cópia criptografada (.godoy)<input id="recoverFile" type="file" accept=".godoy" required></label>
+              <label>Chave usada ao salvar<input id="recoverKey" type="password" autocomplete="off" minlength="32" required></label>
+              <label class="check"><input id="warn" type="checkbox" required>Entendo que o arquivo JSON pode conter dados pessoais sem criptografia. Vou guardá-lo em local protegido.</label>
+              <button class="secondary" type="submit">Descriptografar e baixar JSON</button>
+            </form>
+          </details>
+        </div>
+      </section>
+      <section id="workspace" class="card" hidden>
+        <div class="split">
+          <h1>Imóveis</h1>
+          <nav aria-label="Gestão de imóveis">
+            <button id="findTab" type="button" aria-pressed="true">Consultar</button>
+            <button id="createTab" type="button" aria-pressed="false">Novo imóvel</button>
+          </nav>
+        </div>
+        <p id="scope" class="note" hidden></p>
+        <div id="lookup">
+          <form id="search" class="search" autocomplete="off" method="post">
+            <label>Referência exata<input id="ref" type="text" maxlength="50" required autocomplete="off" placeholder="Digite a referência do CRM"></label>
+            <button type="submit">Buscar imóvel</button>
+          </form>
+          <div id="results"></div>
+          <div id="selection" hidden>
+            <div id="identity"></div>
+            <label id="actionLabel">O que deseja fazer?
+              <select id="mode">
+                <option value="">Escolha uma ação</option>
+                <option value="update">Editar dados</option>
+                <option value="status">Alterar visibilidade e situação</option>
+                <option value="cover">Escolher capa</option>
+                <option value="order">Reordenar fotos</option>
+                <option value="upload">Enviar foto</option>
+              </select>
+            </label>
+            <button id="loadPhotos" class="secondary" type="button">Consultar fotos</button>
+            <div id="photos"></div>
+          </div>
+        </div>
+        <form id="editor" autocomplete="off" method="post" hidden>
+          <div id="fields"></div>
+          <p class="note">Confira a autorização do proprietário e os dados públicos. Alterações podem aparecer no site ou nos portais integrados. A prévia não grava nada.</p>
+          <button type="submit">Revisar prévia</button>
+        </form>
+      </section>
+      <section id="review" class="card" hidden>
+        <span class="eyebrow">Prévia · Sem gravação</span>
+        <h1 id="title"></h1>
+        <p id="target"></p>
+        <dl id="diff"></dl>
+        <p id="policy" class="note"></p>
+        <div id="approve" hidden>
+          <h2>Confirmação</h2>
+          <p id="ownerBackup">Guarde a cópia criptografada e a chave em locais separados. A cópia permite consultar os dados anteriores, sem reversão automática.</p>
+          <p id="pairBackup" hidden>Guarde a cópia criptografada em local protegido. Ao selecionar o arquivo, o painel confere os bytes e envia a cópia criptografada ao servidor da integração para validação.</p>
+          <button id="download" class="secondary" type="button">1. Baixar cópia .godoy</button>
+          <form id="approval" method="post" autocomplete="off">
+            <label>2. Selecione a cópia que acabou de baixar
+              <input id="saved" type="file" accept=".godoy" disabled required>
+            </label>
+            <label>3. Digite APROVO A OPERACAO
+              <input id="confirm" type="text" autocomplete="off" spellcheck="false" disabled required autocapitalize="off">
+            </label>
+            <button id="apply" type="submit" disabled>Confirmar gravação no CRM</button>
+          </form>
+        </div>
+        <button id="cancel" type="button" class="secondary">Voltar sem gravar</button>
+      </section>
+      <section id="outcome" class="card" hidden>
+        <span class="eyebrow">Comprovante</span>
+        <h1 id="resultTitle"></h1>
+        <p id="resultInfo"></p>
+        <p id="nextStep" class="note"></p>
+        <div class="buttons">
+          <button type="button" id="receipt">Baixar comprovante JSON</button>
+          <button type="button" id="again" class="secondary">Voltar à consulta</button>
+        </div>
+      </section>
+    </div>
+    <footer>Godoy Imóveis &nbsp;·&nbsp; Piracaia, SP</footer>
+  </main>
+</body>
+</html>
