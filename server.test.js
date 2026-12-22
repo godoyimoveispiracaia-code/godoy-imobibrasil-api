@@ -113,3 +113,12 @@ test('ambiguous automatic tokens block manual account requests', async t => {
   assert.equal((await request('/v1/validate', { method: 'POST', headers: auth })).status, 502);
   assert.equal(count, 1);
 });
+
+test('v2 property route requires existing admin secret and remains disabled by default',async t=>{
+ const request=await launch(t,{env:synthetic,fetcher:()=>assert.fail('unexpected upstream')});
+ assert.equal((await request('/v2/properties/capabilities')).status,401);
+ const response=await request('/v2/properties/capabilities',{headers:auth});
+ assert.equal(response.status,200);assert.equal((await response.json()).writesEnabled,false);
+ const preview=await request('/v2/properties/preview',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({})});
+ assert.equal(preview.status,503);
+});
