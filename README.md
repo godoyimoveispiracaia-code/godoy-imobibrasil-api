@@ -143,3 +143,61 @@ cadastros na conta real. Como a API não documenta idempotência nativa, inclus�
 simultâneas por outros sistemas precisam ser coordenadas. Resultado ambíguo
 interrompe o executor para conferência; nunca dispara um segundo POST automático.
 
+
+## Operações de imóveis (v2) — implantação protegida
+
+A API oficial de 22/12/2026 documenta listagem, detalhe, inserção, atualização integral,
+status dedicado e fotos. Consulte https://api1.imobibrasil.app/v1/documentacao/imoveis.html.
+A autenticação usa o mesmo domínio fixo API1, com conferência da identidade Godoy
+no login e no imóvel conhecido. Nenhum token ou registro privado é registrado em logs.
+
+A nova interface administrativa usa o mesmo segredo já configurado no Render,
+em Authorization Bearer, exclusivamente via HTTPS. Não enviar segredos em chat,
+URLs, repositórios, logs ou documentos. Rotas sem credencial recusam acesso.
+Não há CORS ou rota de exclusão. Rotas são POST JSON, exceto capabilities (GET).
+
+| Rota | Propósito |
+|---|---|
+| /v2/properties/capabilities | Estado da integração, sem consultar CRM |
+| /v2/properties/search | Busca por referência exata; paginação incompleta bloqueia |
+| /v2/properties/inspect | Verifica ID e referência; devolve resumo restrito e hash, não ficha privada |
+| /v2/properties/permissions | Confirma acesso à consulta de permissões |
+| /v2/properties/preview | Prévia para create, status, cover ou update |
+| /v2/properties/apply | Execução explicitamente aprovada de create/status/cover, se liberada |
+ 
+Exemplo fictício de prévia (nenhuma gravação): {"operation":"create","fields":
+{"referenciaImovel":"SYNTHETIC-ONLY","finalidadeImovel":"venda","codigoTipoImovel":1,
+"cidade":"Piracaia","estado":"SP","valorImovel":500000,"descricaoImovel":"Exemplo fictício"}}
+Novos cadastros nascem ocultos, sem exportação, destaque, disparo, localização exata
+ou publicação em portais. O operador revisa a ficha separadamente. Campos privados e
+conteúdo de script são excluídos da entrada. Não criar dados fictícios no CRM.
+Para alterações e status, são obrigatórios ID e referência, e permissão expressa de edição
+no detalhe. As prévias expiram em 10 minutos, são vinculadas ao conteúdo e são de uso único.
+A gravação exige a aprovação concreta (planId, fingerprint e confirm "APROVO A OPERACAO").
+É feita uma nova leitura e comparação do snapshot antes de qualquer gravação.
+O diário de auditoria AES-256-GCM registra a ficha original e resultado exclusivamente
+em volume privado e persistente, antes e depois da gravação; sem gravação se falhar
+a cópia inicial. Um resultado incerto nunca é repetido automaticamente. O serviço
+não fornece sincronização automática nem exclusão. O código não pode garantir
+atomicidade entre uma leitura e a API externa sob mudanças concorrentes.
+
+Configuração:
+- GODOY_PROPERTIES_ENABLED=true libera leitura/preview autenticados. Manter
+  IMOBIBRASIL_ENABLED=false e probes antigos desativados.
+- GODOY_PROPERTY_WRITES=false (padrão): bloqueia qualquer gravação, mesmo com autenticação.
+- GODOY_JOURNAL_DIR: exige diretório real absoluto em disco persistente privado cujo
+  provisionamento foi comprovado; não utilizar diretório efêmero do plano gratuito.
+  A chave administrativa deve permanecer disponível para recuperação dos backups.
+  Não habilitar escrita sem armazenamento durável, revisão das permissões e teste em homologação.
+- GODOY_PROPERTY_SCHEMA_PROBE=true faz apenas leitura supervisionada do detalhe de
+  um imóvel conhecido no pós-teste de build. Emite somente tipos e nomes de campos
+  estáticos, sem valores privados. Salvar false após iniciar o diagnóstico para impedir
+  repetição em futuros builds. Não é chamado ao iniciar o serviço.
+- Alteração geral (preço, descrição, áreas, SEO, portais) está em modo PREVIEW ONLY:
+  o endpoint de alteração integral redefine campos omitidos. Não liberar alteração
+  geral sem converter a estrutura do detalhe para o payload completo, validar cada campo,
+  garantir leitura e preservação dos vínculos/privacidade e testar em homologação.
+  As operações de status e capa têm endpoints próprios e não fazem alteração integral.
+
+Este serviço não altera o layout dos websites. Os portais existentes precisam de
+integração própria, verificação de exportação e sincronização, a ser feita separadamente.

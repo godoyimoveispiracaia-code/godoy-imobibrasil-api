@@ -2,6 +2,7 @@ import http from 'node:http';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { extractToken } from './probe.js';
+import { createPropertyOperations, createPropertyClient, readInput } from './property-operations.js';
 
 const LOGIN = 'https://api1.imobibrasil.app/v1/app/account/login';
 const STATUS = 'https://api1.imobibrasil.app/v1/app/account/status';
@@ -89,8 +90,8 @@ export function createApp({ env = process.env, fetcher = fetch, now = Date.now,
     return { ok: true, httpStatus: response.status, data: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
   }
 
+  const properties = createPropertyOperations({ env, now, client: createPropertyClient({ env, now, fetcher, sleep }) });
   return http.createServer(async (req, res) => {
-    req.resume();
     const send = (status, body) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
@@ -98,6 +99,23 @@ export function createApp({ env = process.env, fetcher = fetch, now = Date.now,
         'Referrer-Policy': 'no-referrer' });
       res.end(JSON.stringify(body));
     };
+    const route = /^\/v2\/properties\/(capabilities|search|inspect|permissions|preview|apply)$/.exec(req.url ?? '');
+    if (route) {
+      if (!env.ADMIN_API_KEY || env.ADMIN_API_KEY.length < 32) { req.resume(); return send(503, { error: 'admin_not_configured' }); }
+      if (!authorized(req)) { req.resume(); return send(401, { error: 'unauthorized' }); }
+      const action = route[1];
+      if ((action === 'capabilities' && req.method !== 'GET') || (action !== 'capabilities' && req.method !== 'POST')) { req.resume(); return send(405, { error: 'method_not_allowed' }); }
+      try {
+        const body = action === 'capabilities' ? (req.resume(), {}) : await readInput(req);
+        const outcome = await properties.dispatch(action, body);
+        return send(outcome.requiresManualReview ? 409 : 200, outcome);
+      } catch (e) {
+        // Only internal known error codes, not provider data or arbitrary exception text.
+        const status = Number.isInteger(e.status) && e.status >= 400 && e.status <= 599 ? e.status : 500;
+        return send(status, { error: typeof e.code === 'string' && /^[a-z][a-z0-9_]{1,80}$/.test(e.code) ? e.code : 'property_operation_failed' });
+      }
+    }
+    req.resume();
     // Liveness is deliberately separate from the unvalidated ImobiBrasil connection.
     if (req.url === '/healthz' && req.method === 'GET') return send(200, { status: 'ok' });
     if (!['/v1/status', '/v1/validate'].includes(req.url)) return send(404, { error: 'not_found' });
